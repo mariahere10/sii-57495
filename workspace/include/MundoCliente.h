@@ -38,7 +38,9 @@ public:
 	int puntos1;
 	int puntos2;
 	
-	int fd; //nombre del descriptor de la tuberia para el mundo.cpp
+	//int fd; //nombre del descriptor de la tuberia para el mundo.cpp
+	int fdCoord; //FIFO servidor -> cliente (lectura)
+	int fdTeclas; //FIFO cliente -> servidor (escritura)
 	DatosMemCompartida *pdatos; //nombre del puntero a los daros de memoria compartida 
 };
 

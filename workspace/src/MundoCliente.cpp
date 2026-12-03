@@ -15,6 +15,8 @@
 #include <sys/stat.h>
 #include <sys/mman.h>
 
+#define FIFO_SERV_CLIENTE "/tmp/FIFO_SERV_CLIENTE" //servidor -> cliente (coordenadas)
+#define FIFO_CLIENTE_SERV "/tmp/FIFO_CLIENTE_SERV" //cliente -> servidor (teclas)
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
@@ -26,7 +28,9 @@ CMundo::CMundo()
 
 CMundo::~CMundo()
 {
-	close (fd);
+	close (fdCoord);
+	close (fdTeclas);
+	unlink (FIFO_CLIENTE_SERV);
 	munmap(pdatos, sizeof(DatosMemCompartida));
 }
 
@@ -121,6 +125,24 @@ void CMundo::OnDraw()
 
 void CMundo::OnTimer(int value)
 {	
+	char msg [200],ultimo[200];
+	int n;
+	bool hayDatos = false;
+	while ((n = read(fdCoord,  msg, sizeof(msg))) > 0)
+	{
+		memcpy(ultimo, msg, sizeof(msg));
+		hayDatos = true;
+	}
+	if (n == 0)
+		exit (0);
+	if (hayDatos)
+	{
+		sscanf(ultimo, "%f %f %f %f %f %f %f %f %f %f %d %d",
+		&esfera.centro.x, &esfera.centro.y, 
+		&jugador1.x1, &jugador1.y1, &jugador1.x2, &jugador1.y2,
+		&jugador2.x1, &jugador2.y1, &jugador2.x2, &jugador2.y2,
+		&puntos1, &puntos2);
+	}
 	//pasar datos al bot y obedecer su accion
 	pdatos->esfera = esfera;
 	pdatos->raqueta1 = jugador1;
@@ -129,7 +151,10 @@ void CMundo::OnTimer(int value)
 	else if (pdatos->accion == -1)
 		OnKeyboardDown('s', 0, 0);
 	else 
-		jugador1.velocidad.y = 0;
+		//jugador1.velocidad.y = 0;
+		OnKeyboardDown('x', 0, 0); //se pulsa x para parar la raqueta
+		
+	/*
 	jugador1.Mueve(0.025f);
 	jugador2.Mueve(0.025f);
 	esfera.Mueve(0.025f);
@@ -172,11 +197,14 @@ void CMundo::OnTimer(int value)
 		
 		if(puntos1 == 3) exit (0);
 	}
-
+	*/
 }
 
 void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
 {
+	//enviar la tecla pulsada al servidor
+	write (fdTeclas, &key, 1);
+	/*
 	switch(key)
 	{
 //	case 'a':jugador1.velocidad.x=-1;break;
@@ -186,11 +214,14 @@ void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
 	case 'l':jugador2.velocidad.y=-4;break;
 	case 'o':jugador2.velocidad.y=4;break;
 
-	}
+	}*/
 }
 
 void CMundo::Init()
 {
+	puntos1 = 0;
+	puntos2 = 0;
+	//fichero proyectado en memoria 
 	int fdMem = open("/tmp/datosBot.txt", O_RDWR | O_CREAT | O_TRUNC, 0666);
 	if(fdMem<0){
 		perror("No puede crearse el fichero de memoria compartida");
@@ -205,9 +236,29 @@ void CMundo::Init()
 	}
 	pdatos->accion = 0;
 	
-	fd = open("FIFO_LOGGER", O_WRONLY);
-	//puntos1 = 0;
-	//puntos2 = 0;
+	//FIFO servidor -> cliente: la crea el servidor, el cliente solo la abre para leer
+	fdCoord = open (FIFO_SERV_CLIENTE, O_RDONLY);
+	if (fdCoord < 0) {
+		perror ("No puede abrirse la FIFO servidor -> cliente");
+		exit(1);
+	}
+	fcntl (fdCoord, F_SETFL, O_NONBLOCK); //a partir de aqui, read no se queda esperando
+	
+	//fifo cliente -> servidor : la crea el cliente y la abre para escribir
+	unlink(FIFO_CLIENTE_SERV);
+	if (mkfifo (FIFO_CLIENTE_SERV, 0666) < 0){
+		perror("No puede crearse la FIFO cliente -> servidor");
+		exit(1);
+	}
+	
+	fdTeclas = open (FIFO_CLIENTE_SERV, O_WRONLY);
+	if (fdTeclas < 0){
+		perror("No puede crearse la FIFO servidor -> cliente" );
+		exit (1);
+	}
+	
+	//fd = open("FIFO_LOGGER", O_WRONLY);
+
 	Plano p;
 //pared inferior
 	p.x1=-7;p.y1=-5;
