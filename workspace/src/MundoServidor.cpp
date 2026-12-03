@@ -14,6 +14,10 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <sys/mman.h>
+#include <pthread.h>
+
+#define FIFO_SERV_CLIENTE "/tmp/FIFO_SERV_CLIENTE" //servidor -> cliente (coordenadas)
+#define FIFO_CLIENTE_SERV "/tmp/FIFO_CLIENTE_SERV" //cliente -> servidor (teclas)
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -27,7 +31,10 @@ CMundo::CMundo()
 CMundo::~CMundo()
 {
 	close (fd);
-	munmap(pdatos, sizeof(DatosMemCompartida));
+	close (fdCoord);
+	close (fdTeclas);
+	unlink (FIFO_SERV_CLIENTE);
+	//munmap(pdatos, sizeof(DatosMemCompartida));
 }
 
 void CMundo::InitGL()
@@ -122,14 +129,14 @@ void CMundo::OnDraw()
 void CMundo::OnTimer(int value)
 {	
 	//pasar datos al bot y obedecer su accion
-	pdatos->esfera = esfera;
+	/*pdatos->esfera = esfera;
 	pdatos->raqueta1 = jugador1;
 	if(pdatos->accion == 1)
 		OnKeyboardDown('w', 0, 0);
 	else if (pdatos->accion == -1)
 		OnKeyboardDown('s', 0, 0);
 	else 
-		jugador1.velocidad.y = 0;
+		jugador1.velocidad.y = 0;*/
 	jugador1.Mueve(0.025f);
 	jugador2.Mueve(0.025f);
 	esfera.Mueve(0.025f);
@@ -155,7 +162,7 @@ void CMundo::OnTimer(int value)
 		sprintf(cad,"Jugador 2 marca 1 punto, lleva un total de %d puntos.\n",puntos2);
 		write (fd,cad,strlen(cad));
 		
-		if(puntos2 == 3) exit (0);
+		//if(puntos2 == 3) exit (0);
 	}
 
 	if(fondo_dcho.Rebota(esfera))
@@ -170,9 +177,20 @@ void CMundo::OnTimer(int value)
 		sprintf(cad,"Jugador 1 marca 1 punto, lleva un total de %d puntos.\n",puntos1);
 		write (fd,cad,strlen(cad));
 		
-		if(puntos1 == 3) exit (0);
+		//if(puntos1 == 3) exit (0);
 	}
-
+	
+	//Practica4 : enviar las coordenadas al cliente (mensaje de tamano fijo, 200 bytes)
+	char msg[200];
+	memset(msg, 0, sizeof(msg));
+	sprintf(msg, "%f %f %f %f %f %f %f %f %f %f %d %d",
+		esfera.centro.x, esfera.centro.y,
+		jugador1.x1, jugador1.y1, jugador1.x2, jugador1.y2,
+		jugador2.x1, jugador2.y1, jugador2.x2, jugador2.y2,
+		puntos1, puntos2);
+	write (fdCoord, msg, sizeof(msg));
+	
+	if (puntos1 == 3 || puntos2 == 3) exit (0);
 }
 
 void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
@@ -189,9 +207,59 @@ void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
 	}
 }
 
+//Funcion que ejecuta el hilo: solo llama al metodo de la clase
+void* hilo_comandos (void* d)
+{
+	CMundo* p = (CMundo*) d;
+	p->RecibeComandosJugador();
+	return NULL;
+}
+
+//Bucle del hilo: lee las teclas que manda el cliente y mueve las raquetas
+void CMundo::RecibeComandosJugador()
+{
+	//esperar a que el cliente cree la FIFO y la abra para escribir
+	while ((fdTeclas = open (FIFO_CLIENTE_SERV, O_RDONLY)) < 0) usleep (100000);
+	
+	while(1)
+	{
+		usleep(10);
+		unsigned char key;
+		if (read(fdTeclas, &key, 1) <= 0)
+			break; //el cliente ha cerrado la FIFO
+		if(key == 's') jugador1.velocidad.y = -4;
+		if(key == 'w') jugador1.velocidad.y = 4;
+		if(key == 'x') jugador1.velocidad.y = 0; // 'x' = parar raqueta 1 (accion "nada" del bot)
+		if(key == 'l') jugador2.velocidad.y = -4;
+		if(key =='o') jugador2.velocidad.y =4;
+	}
+}
+
 void CMundo::Init()
 {
-	int fdMem = open("/tmp/datosBot.txt", O_RDWR | O_CREAT | O_TRUNC, 0666);
+	puntos1 = 0;
+	puntos2 = 0;
+	fdTeclas = -1;
+	
+	//FIFO hacia el logger
+	fd = open("FIFO_LOGGER", O_WRONLY); 
+	
+	//borrar restos de ejecuciones anteriores
+	unlink (FIFO_SERV_CLIENTE);
+	unlink (FIFO_CLIENTE_SERV);
+	
+	//FIFO servidor -> cliente: la crea el servidor y espera a que el cliente la abra
+	if (mkfifo (FIFO_SERV_CLIENTE, 0666) < 0) {
+		perror ("No puede crearse la FIFO servidor -> cliente");
+		exit(1);
+	}
+	fdCoord = open(FIFO_SERV_CLIENTE, O_WRONLY);
+	if (fdCoord < 0) {
+		perror("No puede abrirse la FIFO servidor -> cliente");
+		exit(1);
+	}
+	
+	/*int fdMem = open("/tmp/datosBot.txt", O_RDWR | O_CREAT | O_TRUNC, 0666);
 	if(fdMem<0){
 		perror("No puede crearse el fichero de memoria compartida");
 		exit(1);
@@ -204,10 +272,8 @@ void CMundo::Init()
 		exit(1);
 	}
 	pdatos->accion = 0;
+	*/
 	
-	fd = open("FIFO_LOGGER", O_WRONLY);
-	//puntos1 = 0;
-	//puntos2 = 0;
 	Plano p;
 //pared inferior
 	p.x1=-7;p.y1=-5;
@@ -236,4 +302,7 @@ void CMundo::Init()
 	jugador2.g=0;
 	jugador2.x1=6;jugador2.y1=-1;
 	jugador2.x2=6;jugador2.y2=1;
+	
+	//crear el hilo que recibe las teclas del cliente
+	pthread_create (&thid1, NULL, hilo_comandos, this);
 }

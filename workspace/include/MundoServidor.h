@@ -6,6 +6,7 @@
 #define AFX_MUNDO_H__9510340A_3D75_485F_93DC_302A43B8039A__INCLUDED_
 
 #include <vector>
+#include <pthread.h>
 #include "Plano.h"
 
 #if _MSC_VER > 1000
@@ -14,7 +15,7 @@
 
 #include "Esfera.h"
 #include "Raqueta.h"
-#include "DatosMemCompartida.h"
+//#include "DatosMemCompartida.h"
 
 class CMundo  
 {
@@ -27,6 +28,7 @@ public:
 	void OnKeyboardDown(unsigned char key, int x, int y);
 	void OnTimer(int value);
 	void OnDraw();	
+	void RecibeComandosJugador();
 
 	Esfera esfera;
 	std::vector<Plano> paredes;
@@ -38,8 +40,11 @@ public:
 	int puntos1;
 	int puntos2;
 	
-	int fd; //nombre del descriptor de la tuberia para el mundo.cpp
-	DatosMemCompartida *pdatos; //nombre del puntero a los daros de memoria compartida 
+	int fd; //FIFO hacia el logger
+	//DatosMemCompartida *pdatos; //nombre del puntero a los daros de memoria compartida 
+	int fdCoord; //FIFO servidor -> cliente (coordenadas)
+	int fdTeclas; //FIFO cliente -> servidor (teclas)
+	pthread_t thid1; //hilo que recibe las teclas
 };
 
 #endif // !defined(AFX_MUNDO_H__9510340A_3D75_485F_93DC_302A43B8039A__INCLUDED_)
